@@ -191,7 +191,118 @@ Assim, a execução documentada acima não depende de subir um banco PostgreSQL 
 | Serviço | Endereço |
 |---|---|
 | Frontend (Next.js) | `http://localhost:3000` |
-| Backend (NestJS) | `http://localhost:8000` |
+| Backend (NestJS API) | `http://localhost:3333` |
+| Monitoramento de Erros (GlitchTip) | `http://localhost:8000` (Docker / WSL 2) |
+
+---
+
+## Monitoramento e Tratamento de Erros com GlitchTip (Next.js App Router)
+
+Esta seção documenta a implementação de observabilidade, captura e tratamento de falhas utilizando **Next.js (App Router) + SDK oficial do Sentry configurado para o GlitchTip**, executado localmente via Docker no WSL 2.
+
+### 1. Arquitetura da Integração e Infraestrutura Docker
+
+- **GlitchTip:** Plataforma *open-source* de rastreamento de erros compatível com a API e protocolo do Sentry.
+- **Docker Compose:** Arquivo `docker-compose.yml` (disponível na raiz e em `infra/docker-compose.yml`) com os serviços mínimos: **PostgreSQL 18**, **Redis (Valkey 9)** e **Web / Worker (GlitchTip 6)**.
+- **Comandos para Inicialização no WSL 2 / Linux:**
+  ```bash
+  # 1. Navegue até a pasta com o docker-compose.yml
+  cd infra   # ou na raiz do projeto
+
+  # 2. Inicie os containers em background
+  docker compose up -d
+
+  # 3. Execute as migrações do Django (apenas no primeiro setup)
+  docker compose exec web ./manage.py migrate
+  ```
+- **SDK Oficial:** Pacote `@sentry/nextjs` instalado no `ppw_client`, responsável pela instrumentação automática e manual tanto no lado cliente (*browser*) quanto no servidor (*Node.js / Edge runtime*).
+- **Isolamento de Credenciais:** A DSN (*Data Source Name*) do projeto é injetada estritamente através de variáveis de ambiente (`.env.local`), mantendo o repositório seguro sem credenciais expostas no código fonte.
+
+### 2. Configuração de Variáveis de Ambiente
+
+Crie ou edite o arquivo `ppw_client/.env.local` com a DSN do seu projeto no GlitchTip:
+
+```env
+# GlitchTip DSN (Configuração do SDK Sentry para instância local)
+NEXT_PUBLIC_GLITCHTIP_DSN="http://466ff3ff6cf24c2bbd346a17f17863d6@localhost:8000/1"
+NEXT_PUBLIC_SENTRY_DSN="http://466ff3ff6cf24c2bbd346a17f17863d6@localhost:8000/1"
+SENTRY_DSN="http://466ff3ff6cf24c2bbd346a17f17863d6@localhost:8000/1"
+```
+
+O arquivo de exemplo `ppw_client/.env.example` serve como template para novas instalações.
+
+### 3. Estrutura de Arquivos Criados e Modificados
+
+- `ppw_client/src/app/error.tsx`: *Error Boundary* client-side (`'use client'`). Captura erros de renderização, exibe interface temática hospitalar contextualizada com ícones da Lucide React, envia a exceção para o GlitchTip via `Sentry.captureException` e oferece botão **"Tentar novamente"** acionando `reset()`.
+- `ppw_client/src/app/global-error.tsx`: *Error Boundary* raiz (`'use client'`) contendo as tags obrigatórias `<html>` e `<body>`. Captura exceções catastróficas ocorridas no layout principal e despacha para o GlitchTip.
+- `ppw_client/src/app/testes-erros/page.tsx`: Painel interativo com 3 cenários de disparos controlados de falhas para demonstração acadêmica.
+- `ppw_client/src/components/monitoring/sentry-init.tsx`: Inicializador seguro do Sentry montado no `layout.tsx`.
+- `ppw_client/src/instrumentation.ts`: Registro dos manipuladores de runtime (`register` e `onRequestError`) do Next.js.
+- `ppw_client/sentry.client.config.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`: Inicialização modular dos ambientes de execução.
+- `ppw_client/next.config.ts`: Envolvido com `withSentryConfig` da biblioteca oficial.
+- `ppw_client/src/components/layout/sidebar.tsx`: Link de acesso direto ao **Painel de Erros (GlitchTip)** no menu lateral.
+
+### 4. Cenários de Testes Implementados
+
+No painel `/testes-erros`, foram implementados três disparadores intencionais de teste:
+
+1. **Teste 1 — Erro de Renderização Client-Side:**
+   - **Gatilho:** `throw new Error("Falha ao processar formulário no client")`.
+   - **Comportamento:** Aciona imediatamente o `error.tsx`, exibe a tela amigável *"Interrupção no Atendimento Clínico"*, despacha o evento ao GlitchTip com tags de origem e permite testar a recuperação pelo botão `reset()`.
+2. **Teste 2 — Erro em Operação Assíncrona / Servidor:**
+   - **Gatilho:** Simulação controlada de *timeout* assíncrono em serviço de consulta de leitos hospitalares (`HospitalBedManagementService`).
+   - **Comportamento:** Captura assíncrona do erro, despacho para o GlitchTip com tags de camada (`assincrono`) e tempo decorrido nos metadados.
+3. **Teste 3 — Violação de Regra de Negócio Clínica (FSM):**
+   - **Gatilho:** Tentativa de transição de estado ilegal da consulta diretamente para `REALIZADA` sem laudo médico e sem diagnóstico.
+   - **Comportamento:** Encaminhamento ao GlitchTip com severidade `alta`, módulo `consultas_fsm`, regra violada `ProntuarioObrigatorioGuard`, e metadados de auditoria (CRM, ID da consulta, estados anterior e tentado).
+
+### 5. Validação no GlitchTip Local
+
+A instância do GlitchTip roda localmente no Docker sob o WSL 2 na porta `8000`:
+- **URL do Painel:** `http://localhost:8000` (ou `http://localhost:8000/zhulinho/issues`)
+- **Organização:** `zhulinho` | **Projeto:** `hospitaleira`
+- **Validação de Eventos:** Cada evento recebido no dashboard apresenta:
+  - **Título e Mensagem:** Exceção com descrição legível.
+  - **Stack Trace Completo:** Rastreamento linha a linha do arquivo e função de origem.
+  - **Ambiente de Execução:** Sistema Operacional (Windows), Navegador, Versão do SDK e release.
+  - **Metadados Extras e Tags:** Tags categorizadas (`cenario`, `modulo`, `regraViolada`, `severidade`) e dicionário extra de auditoria.
+
+### 6. Roteiro Passo a Passo para Demonstração ao Professor
+
+Para demonstrar a solução funcionando na prática:
+
+1. **Subir a Aplicação:**
+   - No terminal, inicie o frontend: `cd ppw_client && npm run start -p 3000` (ou `npm run dev`).
+   - Certifique-se de que o container do GlitchTip está rodando (`docker ps` deve mostrar `glitchtip-web-1` na porta 8000).
+2. **Navegar até o Painel:**
+   - Abra `http://localhost:3000` no navegador.
+   - No menu lateral esquerdo, clique em **"Painel de Erros (GlitchTip)"** (rota `/testes-erros`).
+3. **Executar o Teste 1 (Client-side):**
+   - Clique em **"Disparar Erro Client"**.
+   - Mostre ao professor a tela de falha temática do hospital (`error.tsx`), contendo o detalhe do erro e a mensagem de contingência.
+   - Clique em **"Tentar novamente"** (`reset()`) para demonstrar a recuperação imediata da interface.
+4. **Executar o Teste 2 (Assíncrono):**
+   - Clique em **"Simular Falha Assíncrona"** e aponte a mensagem de confirmação de envio.
+5. **Executar o Teste 3 (Regra Clínica):**
+   - Clique em **"Violação Regra Clínica"** para despachar a falha da FSM com os metadados do prontuário.
+6. **Conferir no Dashboard do GlitchTip:**
+   - Abra `http://localhost:8000/zhulinho/issues` no navegador.
+   - Mostre a listagem com os 3 testes recebidos em tempo real.
+   - Clique na issue **"Error: Violação de Regra Clínica..."** para exibir o detalhe:
+     - Mostre o **Stack Trace** indicando a linha exata da exceção.
+     - Mostre as **Tags** personalizadas (`regraViolada: ProntuarioObrigatorioGuard`, `modulo: consultas_fsm`, `severidade: alta`).
+     - Mostre os **Metadados Extras** (`consultaId: 1042`, `medicoCrm: SP-123456`, etc.).
+
+### 7. Evidências Registradas na Pasta `docs/`
+
+As seguintes capturas de tela reais foram geradas e arquivadas na pasta `docs/`:
+
+- `docs/evidencia-1-error-boundary.png` (ou `docs/evidencia-1.png`): Exibe o `error.tsx` em ação no navegador Next.js com o design do sistema hospitalar.
+- `docs/evidencia-2-glitchtip-dashboard.png` (ou `docs/evidencia-2.png`): Exibe o painel do GlitchTip com as Issues capturadas e contagem de eventos.
+- `docs/evidencia-3-glitchtip-stacktrace.png` (ou `docs/evidencia-3.png`): Exibe a visualização detalhada da Issue no GlitchTip com stack trace, ambiente e tags clínicas.
+- `docs/evidencia-3-stacktrace-frames.png`: Exibe a rolagem expandida das linhas e frames do código rastreado pelo GlitchTip.
+
+---
 
 ## Observação
 

@@ -7,7 +7,7 @@ import {
   Paciente,
 } from '@/types/consulta';
 
-const API_URL = 'http://localhost:8000';
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3333';
 
 async function requisicao<T>(caminho: string, opcoes?: RequestInit): Promise<T> {
   try {
@@ -26,7 +26,7 @@ async function requisicao<T>(caminho: string, opcoes?: RequestInit): Promise<T> 
   } catch (erro) {
     if (erro instanceof TypeError) {
       throw new Error(
-        'Backend indisponível. Verifique se a API Nest está em execução na porta 8000.',
+        'Backend indisponível. Verifique se a API Nest está em execução na porta 3333.',
       );
     }
     throw erro;

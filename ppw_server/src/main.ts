@@ -15,7 +15,8 @@ async function bootstrap() {
     }),
   );
   app.useGlobalFilters(new DomainExceptionFilter());
-  await app.listen(8000);
+  const port = process.env.PORT || 3333;
+  await app.listen(port);
 }
 
 void bootstrap();
