@@ -304,6 +304,102 @@ As seguintes capturas de tela reais foram geradas e arquivadas na pasta `docs/`:
 
 ---
 
+## Refatoração para CQRS (Command Query Responsibility Segregation)
+
+O módulo principal de **Consultas** (`ppw_server/src/modules/consultas/`) foi refatorado para o padrão **CQRS**, segregando fisicamente e logicamente as operações de alteração de estado (**Commands**) das operações de consulta e projeção de dados (**Queries**), além de alinhar o frontend Next.js (`ppw_client`) para consumir contratos estritamente segregados.
+
+### 1. Divisão Física do Módulo (`src/modules/consultas/`)
+
+Os antigos casos de uso CRUD genéricos (`application/use-cases/consultas/`) e o controller legado (`presentation/controllers/consultas.controller.ts`) foram removidos e substituídos pela seguinte organização por intenção de uso:
+
+```text
+ppw_server/src/modules/consultas/
+├── commands/                                   # Lado de Escrita (alteração de estado)
+│   ├── agendar-consulta.command.ts
+│   ├── agendar-consulta.handler.ts             # Valida conflitos com AsyncLock; retorna { id }
+│   ├── remarcar-consulta.command.ts
+│   ├── remarcar-consulta.handler.ts            # Valida OCC e proíbe alteração direta de status; retorna { id }
+│   ├── confirmar-consulta.command.ts
+│   ├── confirmar-consulta.handler.ts           # Transição FSM -> CONFIRMADA + Audit Log ACID; retorna { id }
+│   ├── check-in-consulta.command.ts
+│   ├── check-in-consulta.handler.ts            # Transição FSM -> CHECK_IN + registro temporal; retorna { id }
+│   ├── iniciar-atendimento-consulta.command.ts
+│   ├── iniciar-atendimento-consulta.handler.ts # Transição FSM -> EM_ATENDIMENTO (RBAC Médico); retorna { id }
+│   ├── concluir-consulta.command.ts
+│   ├── concluir-consulta.handler.ts            # Exige prontuário/diagnóstico; retorna { id }
+│   ├── cancelar-consulta.command.ts
+│   ├── cancelar-consulta.handler.ts            # Executa RollbackManager (compensações); retorna { id }
+│   ├── excluir-consulta.command.ts
+│   ├── excluir-consulta.handler.ts             # Exclusão física; retorna void (HTTP 204)
+│   ├── processar-sla-consultas.command.ts
+│   ├── processar-sla-consultas.handler.ts
+│   ├── sincronizar-consultas.command.ts
+│   └── sincronizar-consultas.handler.ts
+├── queries/                                    # Lado de Leitura (side-effect free)
+│   ├── list-consultas-summary.query.ts
+│   ├── list-consultas-summary.handler.ts       # Projeção achatada com joins de Paciente/Médico
+│   ├── get-consulta-by-id.query.ts
+│   ├── get-consulta-by-id.handler.ts           # Projeção detalhada com dados clínicos e cadastrais
+│   ├── get-historico-consulta.query.ts
+│   ├── get-historico-consulta.handler.ts       # Projeção da trilha de auditoria
+│   ├── get-acoes-disponiveis.query.ts
+│   └── get-acoes-disponiveis.handler.ts        # Ações válidas na FSM para o perfil consultado
+├── dtos/
+│   └── consulta-read.dto.ts                    # Read Models (ConsultaSummaryDto, ConsultaDetailReadDto, etc.)
+├── controllers/
+│   └── consultas.controller.ts                 # Controller segregado despachando Commands e Queries
+└── consultas.module.ts
+```
+
+### 2. Regras Aplicadas
+
+- **Commands (Escrita):**
+  - Nomeados explicitamente pela intenção de negócio (`AgendarConsultaCommand`, `ConfirmarConsultaCommand`, `CheckInConsultaCommand`, `IniciarAtendimentoConsultaCommand`, `ConcluirConsultaCommand`, `CancelarConsultaCommand`, `RemarcarConsultaCommand`, `ExcluirConsultaCommand`).
+  - Validam invariantes de domínio (FSM, RBAC, Guardas de Transição, AsyncLock e Controle de Concorrência Otimista - OCC) e executam mutações em transação ACID.
+  - **Retorno estrito:** retornam exclusivamente `{ id: number }` ou `void`, nunca o objeto completo recém-salvo.
+- **Queries (Leitura):**
+  - Estritamente livres de efeitos colaterais (*side-effect free*): não alteram estado, não aplicam regras de escrita e não disparam compensações.
+  - Retornam **Read Models** (`ConsultaSummaryDto`, `ConsultaDetailReadDto`, `HistoricoConsultaReadDto`) já projetados com nomes resolvidos de paciente/médico, especialidade e alertas de SLA para consumo direto pelo Next.js (`ppw_client/src/lib/api.ts`).
+
+### 3. Diagrama de Fluxo CQRS (Command vs. Query)
+
+```mermaid
+flowchart LR
+    UI["Frontend Next.js (ppw_client)"]
+
+    subgraph Escrita["Caminho de Escrita (Command)"]
+        direction TB
+        C_REQ["POST / PATCH / DELETE /consultas"]
+        C_CTRL["ConsultasController"]
+        CMD["Command DTO (ex: ConfirmarConsultaCommand)"]
+        C_HND["Command Handler (ConfirmarConsultaHandler)"]
+        DOM["FSM + Guards + OCC / AsyncLock + ACID Tx"]
+        REPO_W["Repositórios (Consulta + Histórico)"]
+        C_RES["Retorno estrito: { id } ou void"]
+
+        C_REQ --> C_CTRL --> CMD --> C_HND --> DOM --> REPO_W --> C_RES
+    end
+
+    subgraph Leitura["Caminho de Leitura (Query)"]
+        direction TB
+        Q_REQ["GET /consultas ou GET /consultas/:id"]
+        Q_CTRL["ConsultasController"]
+        QRY["Query Params (ex: ListConsultasSummaryQuery)"]
+        Q_HND["Query Handler (side-effect free)"]
+        REPO_R["Repositórios (Consulta + Paciente + Médico)"]
+        DTO["Read Model DTO (ConsultaSummaryDto / DetailReadDto)"]
+
+        Q_REQ --> Q_CTRL --> QRY --> Q_HND --> REPO_R --> DTO
+    end
+
+    UI -->|"Mutação"| C_REQ
+    C_RES -->|"Dispara Query para atualizar UI"| Q_REQ
+    UI -->|"Consulta"| Q_REQ
+    DTO -->|"Projeção pronta para tela"| UI
+```
+
+---
+
 ## Observação
 
 Este README descreve a estrutura e o comportamento identificados no código disponibilizado. Caso o projeto receba uma implementação de persistência relacional, recomenda-se atualizar o DER para refletir o `schema.prisma` ou o esquema físico efetivamente utilizado.

@@ -5,7 +5,7 @@ import { FormEvent, useState } from 'react';
 import { ConsultaStatusBadge } from '@/components/consultas/consulta-status-badge';
 import { useConsultas } from '@/components/consultas/consulta-provider';
 import { Modal } from '@/components/ui/modal';
-import { Consulta, StatusConsulta } from '@/types/consulta';
+import { ConsultaSummaryDto } from '@/types/consulta';
 
 export default function PaginaConsultas() {
   const {
@@ -24,25 +24,23 @@ export default function PaginaConsultas() {
   const [medicoId, setMedicoId] = useState('');
 
   // Modais
-  const [consultaParaEditar, setConsultaParaEditar] = useState<Consulta | null>(null);
-  const [consultaParaExcluir, setConsultaParaExcluir] = useState<Consulta | null>(null);
+  const [consultaParaEditar, setConsultaParaEditar] = useState<ConsultaSummaryDto | null>(null);
+  const [consultaParaExcluir, setConsultaParaExcluir] = useState<ConsultaSummaryDto | null>(null);
 
-  // Campos de edição
+  // Campos de remarcação (Command RemarcarConsultaCommand — sem alteração arbitrária de status)
   const [editPacienteId, setEditPacienteId] = useState('');
   const [editMedicoId, setEditMedicoId] = useState('');
   const [editData, setEditData] = useState('');
   const [editHorario, setEditHorario] = useState('');
-  const [editStatus, setEditStatus] = useState<StatusConsulta>('AGENDADA');
   const [salvando, setSalvando] = useState(false);
   const [modalErro, setModalErro] = useState('');
 
-  function abrirEdicao(c: Consulta) {
+  function abrirEdicao(c: ConsultaSummaryDto) {
     setConsultaParaEditar(c);
     setEditPacienteId(String(c.pacienteId));
     setEditMedicoId(String(c.medicoId));
     setEditData(c.data);
     setEditHorario(c.horario);
-    setEditStatus(c.status);
     setModalErro('');
   }
 
@@ -58,7 +56,7 @@ export default function PaginaConsultas() {
         medicoId: Number(editMedicoId),
         data: editData,
         horario: editHorario,
-        status: editStatus,
+        version: consultaParaEditar.version,
       });
       setConsultaParaEditar(null);
     } catch (err) {
@@ -85,13 +83,13 @@ export default function PaginaConsultas() {
 
   const filtradas = consultas
     .filter((consulta) => {
-      const paciente = pacientes.find((item) => item.id === consulta.pacienteId)?.nome ?? '';
-      const medico = medicos.find((item) => item.id === consulta.medicoId)?.nome ?? '';
       return (
         (!data || consulta.data === data) &&
         (!status || consulta.status === status) &&
         (!medicoId || consulta.medicoId === Number(medicoId)) &&
-        `${paciente} ${medico}`.toLowerCase().includes(busca.toLowerCase())
+        `${consulta.pacienteNome} ${consulta.medicoNome} ${consulta.especialidade}`
+          .toLowerCase()
+          .includes(busca.toLowerCase())
       );
     })
     .sort((a, b) => `${a.data}${a.horario}`.localeCompare(`${b.data}${b.horario}`));
@@ -104,7 +102,7 @@ export default function PaginaConsultas() {
         <div>
           <h1 className="text-3xl font-bold text-slate-800">Consultas</h1>
           <p className="mt-1 text-slate-600">
-            Acompanhe, altere, inclua e gerencie os agendamentos médicos.
+            Acompanhe, remarcando ou gerenciando agendamentos médicos com projeções CQRS.
           </p>
         </div>
         <Link
@@ -144,11 +142,13 @@ export default function PaginaConsultas() {
           className="rounded-lg border border-slate-200 p-2 text-sm focus:border-teal-500 focus:outline-none"
         >
           <option value="">Todos os status</option>
-          {['AGENDADA', 'CONFIRMADA', 'CHECK_IN', 'REALIZADA', 'CANCELADA'].map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
+          {['AGENDADA', 'CONFIRMADA', 'CHECK_IN', 'EM_ATENDIMENTO', 'REALIZADA', 'CANCELADA'].map(
+            (item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ),
+          )}
         </select>
         <select
           aria-label="Filtrar por médico"
@@ -165,7 +165,7 @@ export default function PaginaConsultas() {
         </select>
       </section>
 
-      {/* Tabela de Listagem */}
+      {/* Tabela de Listagem consumindo Read Model ConsultaSummaryDto */}
       <div className="mt-5 overflow-x-auto rounded-xl bg-white shadow-sm">
         <table className="w-full min-w-225 text-left text-sm">
           <thead className="bg-slate-50 text-slate-600 border-b">
@@ -181,57 +181,58 @@ export default function PaginaConsultas() {
             </tr>
           </thead>
           <tbody>
-            {filtradas.map((consulta) => {
-              const paciente = pacientes.find((item) => item.id === consulta.pacienteId);
-              const medico = medicos.find((item) => item.id === consulta.medicoId);
-              return (
-                <tr
-                  key={consulta.id}
-                  className={`border-t hover:bg-slate-50/70 ${
-                    consulta.status === 'CANCELADA' ? 'bg-rose-50/30 text-slate-500' : ''
-                  }`}
-                >
-                  <td className="p-3 font-semibold text-slate-700">#{consulta.id}</td>
-                  <td className="p-3 font-medium text-slate-900">
-                    {paciente?.nome ?? `ID ${consulta.pacienteId}`}
-                  </td>
-                  <td className="p-3">{medico?.nome ?? `ID ${consulta.medicoId}`}</td>
-                  <td className="p-3 text-slate-600">{medico?.especialidade ?? '—'}</td>
-                  <td className="p-3">{consulta.data}</td>
-                  <td className="p-3">{consulta.horario}</td>
-                  <td className="p-3">
-                    <ConsultaStatusBadge status={consulta.status} />
-                  </td>
-                  <td className="p-3 text-right">
-                    <div className="inline-flex items-center gap-2">
-                      <Link
-                        href={`/consultas/${consulta.id}`}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-50"
-                      >
-                        Detalhes
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => abrirEdicao(consulta)}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Alterar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalErro('');
-                          setConsultaParaExcluir(consulta);
-                        }}
-                        className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                      >
-                        Excluir
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+            {filtradas.map((consulta) => (
+              <tr
+                key={consulta.id}
+                className={`border-t hover:bg-slate-50/70 ${
+                  consulta.status === 'CANCELADA' ? 'bg-rose-50/30 text-slate-500' : ''
+                }`}
+              >
+                <td className="p-3 font-semibold text-slate-700">#{consulta.id}</td>
+                <td className="p-3 font-medium text-slate-900">
+                  {consulta.pacienteNome}
+                  {consulta.slaEstourado && (
+                    <span className="ml-2 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      SLA URGENTE
+                    </span>
+                  )}
+                </td>
+                <td className="p-3">{consulta.medicoNome}</td>
+                <td className="p-3 text-slate-600">{consulta.especialidade}</td>
+                <td className="p-3">{consulta.data}</td>
+                <td className="p-3">{consulta.horario}</td>
+                <td className="p-3">
+                  <ConsultaStatusBadge status={consulta.status} />
+                </td>
+                <td className="p-3 text-right">
+                  <div className="inline-flex items-center gap-2">
+                    <Link
+                      href={`/consultas/${consulta.id}`}
+                      className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-teal-700 hover:bg-teal-50"
+                    >
+                      Detalhes
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicao(consulta)}
+                      className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Remarcar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModalErro('');
+                        setConsultaParaExcluir(consulta);
+                      }}
+                      className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
         {!filtradas.length && (
@@ -239,11 +240,11 @@ export default function PaginaConsultas() {
         )}
       </div>
 
-      {/* Modal de Alteração Rápida da Consulta */}
+      {/* Modal de Remarcação (RemarcarConsultaCommand - sem status direto) */}
       <Modal
         aberto={consultaParaEditar !== null}
         aoFechar={() => setConsultaParaEditar(null)}
-        titulo={`Alterar Consulta #${consultaParaEditar?.id}`}
+        titulo={`Remarcar Consulta #${consultaParaEditar?.id}`}
       >
         <form onSubmit={salvarEdicao} className="space-y-4">
           {modalErro && (
@@ -305,20 +306,10 @@ export default function PaginaConsultas() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-slate-700">Status</label>
-            <select
-              value={editStatus}
-              onChange={(e) => setEditStatus(e.target.value as StatusConsulta)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-teal-500 focus:outline-none"
-            >
-              {['AGENDADA', 'CONFIRMADA', 'CHECK_IN', 'REALIZADA', 'CANCELADA'].map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </div>
+          <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
+            Para alterar o status (Confirmar, Check-in, Concluir ou Cancelar), acesse a tela{' '}
+            <strong>Detalhes</strong> da consulta.
+          </p>
 
           <div className="flex justify-end gap-2 border-t pt-4">
             <button
@@ -333,7 +324,7 @@ export default function PaginaConsultas() {
               disabled={salvando}
               className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
             >
-              {salvando ? 'Salvando...' : 'Salvar Alterações'}
+              {salvando ? 'Salvando...' : 'Salvar Remarcação'}
             </button>
           </div>
         </form>
@@ -352,10 +343,7 @@ export default function PaginaConsultas() {
           <p className="text-sm text-slate-600">
             Tem certeza que deseja excluir a Consulta{' '}
             <strong className="text-slate-900">#{consultaParaExcluir?.id}</strong> do paciente{' '}
-            <strong>
-              {pacientes.find((p) => p.id === consultaParaExcluir?.pacienteId)?.nome}
-            </strong>
-            ?
+            <strong>{consultaParaExcluir?.pacienteNome}</strong>?
           </p>
           <div className="flex justify-end gap-2 border-t pt-4">
             <button

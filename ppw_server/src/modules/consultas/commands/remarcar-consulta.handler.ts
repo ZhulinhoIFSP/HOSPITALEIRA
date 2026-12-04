@@ -1,22 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { BusinessRuleError, ConflictError, NotFoundError } from '../../../core/errors/domain.error';
 import { AsyncLockService } from '../../../domain/concurrency/async-lock.service';
-import { Consulta, StatusConsulta } from '../../../domain/entities/consulta.entity';
 import { CONSULTA_REPOSITORY, IConsultaRepository } from '../../../domain/repositories/consulta.repository.interface';
 import { IMedicoRepository, MEDICO_REPOSITORY } from '../../../domain/repositories/medico.repository.interface';
 import { IPacienteRepository, PACIENTE_REPOSITORY } from '../../../domain/repositories/paciente.repository.interface';
+import { RemarcarConsultaCommand } from './remarcar-consulta.command';
 
-export interface UpdateConsultaInput {
-  pacienteId?: number;
-  medicoId?: number;
-  data?: string;
-  horario?: string;
-  status?: StatusConsulta;
-  version?: number;
-}
-
+/**
+ * Handler de Escrita: RemarcarConsultaHandler
+ * Valida concorrência otimista (OCC), bloqueia alteração arbitrária de status,
+ * adquire Lock concorrente para médico/horário e executa mutação.
+ * Retorno estrito CQRS: { id: number }.
+ */
 @Injectable()
-export class UpdateConsultaUseCase {
+export class RemarcarConsultaHandler {
   constructor(
     @Inject(CONSULTA_REPOSITORY)
     private readonly consultaRepository: IConsultaRepository,
@@ -27,54 +24,51 @@ export class UpdateConsultaUseCase {
     private readonly asyncLockService: AsyncLockService,
   ) {}
 
-  async execute(id: number, input: UpdateConsultaInput): Promise<Consulta> {
-    const consulta = await this.consultaRepository.findById(id);
+  async execute(command: RemarcarConsultaCommand): Promise<{ id: number }> {
+    const consulta = await this.consultaRepository.findById(command.id);
     if (!consulta) {
-      throw new NotFoundError(`Consulta #${id} não encontrada.`);
+      throw new NotFoundError(`Consulta #${command.id} não encontrada.`);
     }
 
     // CONTROLE DE CONCORRÊNCIA OTIMISTA (OCC)
-    // Se o cliente informar a versão que está editando e houver divergência, bloqueia sobrescrita cega
-    if (input.version !== undefined && input.version !== consulta.version) {
+    if (command.version !== undefined && command.version !== consulta.version) {
       throw new ConflictError(
-        `Conflito de concorrência detectado (OCC): a consulta #${id} foi modificada por outro processo (Versão enviada: ${input.version}, Versão no banco: ${consulta.version}). Recarregue os dados antes de salvar.`,
+        `Conflito de concorrência detectado (OCC): a consulta #${command.id} foi modificada por outro processo (Versão enviada: ${command.version}, Versão no banco: ${consulta.version}). Recarregue os dados antes de salvar.`,
       );
     }
 
-    // Proibição expressa de alteração arbitrária de status via formulário direto
-    if (input.status !== undefined && input.status !== consulta.status) {
+    // PROIBIÇÃO DE ALTERAÇÃO ARBITRÁRIA DE STATUS
+    if (command.status !== undefined && command.status !== consulta.status) {
       throw new BusinessRuleError(
         'Alteração arbitrária de status via formulário direto é estritamente proibida. O ciclo de vida da consulta é gerenciado exclusivamente pela Máquina de Estados Finita através de ações explícitas (confirmar, check-in, iniciar-atendimento, concluir, cancelar).',
       );
     }
 
-    // Consultas finalizadas ou canceladas não podem sofrer alteração cadastral de dados
     if (consulta.isEstadoFinal()) {
       throw new BusinessRuleError(
         `Não é possível alterar os dados de uma consulta com status '${consulta.status}'.`,
       );
     }
 
-    const pacienteId = input.pacienteId ?? consulta.pacienteId;
-    const medicoId = input.medicoId ?? consulta.medicoId;
-    const data = input.data ?? consulta.data;
-    const horario = input.horario ?? consulta.horario;
+    const pacienteId = command.pacienteId ?? consulta.pacienteId;
+    const medicoId = command.medicoId ?? consulta.medicoId;
+    const data = command.data ?? consulta.data;
+    const horario = command.horario ?? consulta.horario;
 
-    if (input.pacienteId !== undefined && input.pacienteId !== consulta.pacienteId) {
-      const paciente = await this.pacienteRepository.findById(input.pacienteId);
+    if (command.pacienteId !== undefined && command.pacienteId !== consulta.pacienteId) {
+      const paciente = await this.pacienteRepository.findById(command.pacienteId);
       if (!paciente) {
-        throw new NotFoundError(`Paciente #${input.pacienteId} não encontrado.`);
+        throw new NotFoundError(`Paciente #${command.pacienteId} não encontrado.`);
       }
     }
 
-    if (input.medicoId !== undefined && input.medicoId !== consulta.medicoId) {
-      const medico = await this.medicoRepository.findById(input.medicoId);
+    if (command.medicoId !== undefined && command.medicoId !== consulta.medicoId) {
+      const medico = await this.medicoRepository.findById(command.medicoId);
       if (!medico) {
-        throw new NotFoundError(`Médico #${input.medicoId} não encontrado.`);
+        throw new NotFoundError(`Médico #${command.medicoId} não encontrado.`);
       }
     }
 
-    // Lock na chave de médico e horário do reagendamento para evitar colisão concorrente
     const lockKey = `medico:${medicoId}:${data}:${horario}`;
 
     return await this.asyncLockService.withLock(lockKey, async () => {
@@ -82,13 +76,13 @@ export class UpdateConsultaUseCase {
         medicoId,
         data,
         horario,
-        id,
+        command.id,
       );
       if (conflito) {
         throw new ConflictError('O médico já possui uma consulta agendada para esse horário.');
       }
 
-      const atualizada = await this.consultaRepository.update(id, {
+      const atualizada = await this.consultaRepository.update(command.id, {
         pacienteId,
         medicoId,
         data,
@@ -97,10 +91,10 @@ export class UpdateConsultaUseCase {
       });
 
       if (!atualizada) {
-        throw new NotFoundError(`Consulta #${id} não encontrada.`);
+        throw new NotFoundError(`Consulta #${command.id} não encontrada.`);
       }
 
-      return atualizada;
+      return { id: atualizada.id };
     });
   }
 }

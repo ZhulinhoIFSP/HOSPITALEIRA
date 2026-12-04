@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Consulta } from '../../../domain/entities/consulta.entity';
 import { CONSULTA_REPOSITORY, IConsultaRepository } from '../../../domain/repositories/consulta.repository.interface';
 import {
   HISTORICO_CONSULTA_REPOSITORY,
@@ -8,16 +7,21 @@ import {
 import { RollbackManagerService } from '../../../domain/rollback/rollback-manager.service';
 import { SlaManagerService } from '../../../domain/sla/sla-manager.service';
 import { ITransactionManager, TRANSACTION_MANAGER } from '../../../domain/transaction/transaction-manager.interface';
+import { ProcessarSlaConsultasCommand } from './processar-sla-consultas.command';
 
 export interface RelatorioProcessamentoSla {
   totalAvaliado: number;
   totalModificado: number;
-  expiradas: { id: number; motivo: string; compensacoes: string[] }[];
-  escalonadas: { id: number; alerta: string; prioridade: string }[];
+  expiradas: { id: number; motivo: string; compensacoes?: string[] }[];
+  escalonadas: { id: number; alerta: string; prioridade?: string }[];
 }
 
+/**
+ * Handler de Escrita: ProcessarSlaConsultasHandler
+ * Executa mutações em lote de consultas que violaram SLA (expiração ou escalonamento de prioridade).
+ */
 @Injectable()
-export class ProcessarSlaConsultasUseCase {
+export class ProcessarSlaConsultasHandler {
   constructor(
     @Inject(CONSULTA_REPOSITORY)
     private readonly consultaRepository: IConsultaRepository,
@@ -29,7 +33,10 @@ export class ProcessarSlaConsultasUseCase {
     private readonly rollbackManagerService: RollbackManagerService,
   ) {}
 
-  async execute(agora: Date = new Date()): Promise<RelatorioProcessamentoSla> {
+  async execute(
+    command: ProcessarSlaConsultasCommand = new ProcessarSlaConsultasCommand(),
+  ): Promise<RelatorioProcessamentoSla> {
+    const agora = command.agora ?? new Date();
     const consultas = await this.consultaRepository.findAll();
     const relatorio: RelatorioProcessamentoSla = {
       totalAvaliado: consultas.length,

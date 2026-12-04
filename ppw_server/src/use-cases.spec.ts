@@ -1,38 +1,23 @@
 import { Test } from '@nestjs/testing';
 import { AppModule } from './app/app.module';
-import { ListPacientesUseCase } from './application/use-cases/pacientes/list-pacientes.use-case';
-import { CreatePacienteUseCase } from './application/use-cases/pacientes/create-paciente.use-case';
-import { UpdatePacienteUseCase } from './application/use-cases/pacientes/update-paciente.use-case';
-import { DeletePacienteUseCase } from './application/use-cases/pacientes/delete-paciente.use-case';
-import { ListMedicosUseCase } from './application/use-cases/medicos/list-medicos.use-case';
 import { CreateMedicoUseCase } from './application/use-cases/medicos/create-medico.use-case';
-import { UpdateMedicoUseCase } from './application/use-cases/medicos/update-medico.use-case';
 import { DeleteMedicoUseCase } from './application/use-cases/medicos/delete-medico.use-case';
-import { ListConsultasUseCase } from './application/use-cases/consultas/list-consultas.use-case';
-import { CreateConsultaUseCase } from './application/use-cases/consultas/create-consulta.use-case';
-import { UpdateConsultaUseCase } from './application/use-cases/consultas/update-consulta.use-case';
-import { DeleteConsultaUseCase } from './application/use-cases/consultas/delete-consulta.use-case';
-import { ExecutarAcaoConsultaUseCase } from './application/use-cases/consultas/executar-acao-consulta.use-case';
-import { ProcessarSlaConsultasUseCase } from './application/use-cases/consultas/processar-sla-consultas.use-case';
-import { GetHistoricoConsultaUseCase } from './application/use-cases/consultas/get-historico-consulta.use-case';
+import { ListMedicosUseCase } from './application/use-cases/medicos/list-medicos.use-case';
+import { UpdateMedicoUseCase } from './application/use-cases/medicos/update-medico.use-case';
+import { CreatePacienteUseCase } from './application/use-cases/pacientes/create-paciente.use-case';
+import { DeletePacienteUseCase } from './application/use-cases/pacientes/delete-paciente.use-case';
+import { ListPacientesUseCase } from './application/use-cases/pacientes/list-pacientes.use-case';
+import { UpdatePacienteUseCase } from './application/use-cases/pacientes/update-paciente.use-case';
 import { BusinessRuleError, ConflictError, ForbiddenError } from './core/errors/domain.error';
 import { AsyncLockService } from './domain/concurrency/async-lock.service';
-import { ConsultaStateMachine } from './domain/fsm/consulta-state-machine';
-import { RbacGuard } from './domain/fsm/guards/rbac.guard';
-import { ProntuarioObrigatorioGuard } from './domain/fsm/guards/prontuario-obrigatorio.guard';
-import { JustificativaCancelamentoGuard } from './domain/fsm/guards/justificativa-cancelamento.guard';
-import { ConfirmacaoSlaPolicy } from './domain/sla/policies/confirmacao-sla.policy';
-import { TempoEsperaCheckInSlaPolicy } from './domain/sla/policies/tempo-espera-sla.policy';
-import { SlaManagerService } from './domain/sla/sla-manager.service';
+import { Consulta } from './domain/entities/consulta.entity';
 import { LiberarAgendaRollbackHandler } from './domain/rollback/handlers/liberar-agenda.handler';
 import { LiberarSalaRollbackHandler } from './domain/rollback/handlers/liberar-sala.handler';
 import { RemoverFilaEsperaRollbackHandler } from './domain/rollback/handlers/remover-fila-espera.handler';
 import { RollbackManagerService } from './domain/rollback/rollback-manager.service';
-import { Consulta } from './domain/entities/consulta.entity';
-import {
-  HISTORICO_CONSULTA_REPOSITORY,
-  IHistoricoConsultaRepository,
-} from './domain/repositories/historico-consulta.repository.interface';
+import { ConfirmacaoSlaPolicy } from './domain/sla/policies/confirmacao-sla.policy';
+import { TempoEsperaCheckInSlaPolicy } from './domain/sla/policies/tempo-espera-sla.policy';
+import { SlaManagerService } from './domain/sla/sla-manager.service';
 import {
   ITransactionManager,
   TRANSACTION_MANAGER,
@@ -41,8 +26,44 @@ import {
   CONSULTA_REPOSITORY,
   IConsultaRepository,
 } from './domain/repositories/consulta.repository.interface';
+import {
+  HISTORICO_CONSULTA_REPOSITORY,
+  IHistoricoConsultaRepository,
+} from './domain/repositories/historico-consulta.repository.interface';
 
-describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hospital - 1.A, 1.B & 1.C)', () => {
+// CQRS Commands & Handlers (Escrita)
+import { AgendarConsultaCommand } from './modules/consultas/commands/agendar-consulta.command';
+import { AgendarConsultaHandler } from './modules/consultas/commands/agendar-consulta.handler';
+import { CancelarConsultaCommand } from './modules/consultas/commands/cancelar-consulta.command';
+import { CancelarConsultaHandler } from './modules/consultas/commands/cancelar-consulta.handler';
+import { CheckInConsultaCommand } from './modules/consultas/commands/check-in-consulta.command';
+import { CheckInConsultaHandler } from './modules/consultas/commands/check-in-consulta.handler';
+import { ConcluirConsultaCommand } from './modules/consultas/commands/concluir-consulta.command';
+import { ConcluirConsultaHandler } from './modules/consultas/commands/concluir-consulta.handler';
+import { ConfirmarConsultaCommand } from './modules/consultas/commands/confirmar-consulta.command';
+import { ConfirmarConsultaHandler } from './modules/consultas/commands/confirmar-consulta.handler';
+import { ExcluirConsultaCommand } from './modules/consultas/commands/excluir-consulta.command';
+import { ExcluirConsultaHandler } from './modules/consultas/commands/excluir-consulta.handler';
+import { ExecutarAcaoConsultaCommand } from './modules/consultas/commands/executar-acao-consulta.command';
+import { ExecutarAcaoConsultaHandler } from './modules/consultas/commands/executar-acao-consulta.handler';
+import { IniciarAtendimentoConsultaCommand } from './modules/consultas/commands/iniciar-atendimento-consulta.command';
+import { IniciarAtendimentoConsultaHandler } from './modules/consultas/commands/iniciar-atendimento-consulta.handler';
+import { ProcessarSlaConsultasCommand } from './modules/consultas/commands/processar-sla-consultas.command';
+import { ProcessarSlaConsultasHandler } from './modules/consultas/commands/processar-sla-consultas.handler';
+import { RemarcarConsultaCommand } from './modules/consultas/commands/remarcar-consulta.command';
+import { RemarcarConsultaHandler } from './modules/consultas/commands/remarcar-consulta.handler';
+
+// CQRS Queries & Handlers (Leitura)
+import { GetAcoesDisponiveisQuery } from './modules/consultas/queries/get-acoes-disponiveis.query';
+import { GetAcoesDisponiveisHandler } from './modules/consultas/queries/get-acoes-disponiveis.handler';
+import { GetConsultaByIdQuery } from './modules/consultas/queries/get-consulta-by-id.query';
+import { GetConsultaByIdHandler } from './modules/consultas/queries/get-consulta-by-id.handler';
+import { GetHistoricoConsultaQuery } from './modules/consultas/queries/get-historico-consulta.query';
+import { GetHistoricoConsultaHandler } from './modules/consultas/queries/get-historico-consulta.handler';
+import { ListConsultasSummaryQuery } from './modules/consultas/queries/list-consultas-summary.query';
+import { ListConsultasSummaryHandler } from './modules/consultas/queries/list-consultas-summary.handler';
+
+describe('CQRS, Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hospital)', () => {
   let listPacientes: ListPacientesUseCase;
   let createPaciente: CreatePacienteUseCase;
   let updatePaciente: UpdatePacienteUseCase;
@@ -53,13 +74,22 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
   let updateMedico: UpdateMedicoUseCase;
   let deleteMedico: DeleteMedicoUseCase;
 
-  let listConsultas: ListConsultasUseCase;
-  let createConsulta: CreateConsultaUseCase;
-  let updateConsulta: UpdateConsultaUseCase;
-  let deleteConsulta: DeleteConsultaUseCase;
-  let executarAcaoConsulta: ExecutarAcaoConsultaUseCase;
-  let processarSlaConsultas: ProcessarSlaConsultasUseCase;
-  let getHistoricoConsulta: GetHistoricoConsultaUseCase;
+  // CQRS Handlers
+  let agendarConsultaHandler: AgendarConsultaHandler;
+  let confirmarConsultaHandler: ConfirmarConsultaHandler;
+  let checkInConsultaHandler: CheckInConsultaHandler;
+  let iniciarAtendimentoConsultaHandler: IniciarAtendimentoConsultaHandler;
+  let concluirConsultaHandler: ConcluirConsultaHandler;
+  let cancelarConsultaHandler: CancelarConsultaHandler;
+  let remarcarConsultaHandler: RemarcarConsultaHandler;
+  let excluirConsultaHandler: ExcluirConsultaHandler;
+  let executarAcaoConsultaHandler: ExecutarAcaoConsultaHandler;
+  let processarSlaConsultasHandler: ProcessarSlaConsultasHandler;
+
+  let listConsultasSummaryHandler: ListConsultasSummaryHandler;
+  let getConsultaByIdHandler: GetConsultaByIdHandler;
+  let getHistoricoConsultaHandler: GetHistoricoConsultaHandler;
+  let getAcoesDisponiveisHandler: GetAcoesDisponiveisHandler;
 
   let asyncLockService: AsyncLockService;
   let slaManagerService: SlaManagerService;
@@ -83,13 +113,21 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
     updateMedico = module.get(UpdateMedicoUseCase);
     deleteMedico = module.get(DeleteMedicoUseCase);
 
-    listConsultas = module.get(ListConsultasUseCase);
-    createConsulta = module.get(CreateConsultaUseCase);
-    updateConsulta = module.get(UpdateConsultaUseCase);
-    deleteConsulta = module.get(DeleteConsultaUseCase);
-    executarAcaoConsulta = module.get(ExecutarAcaoConsultaUseCase);
-    processarSlaConsultas = module.get(ProcessarSlaConsultasUseCase);
-    getHistoricoConsulta = module.get(GetHistoricoConsultaUseCase);
+    agendarConsultaHandler = module.get(AgendarConsultaHandler);
+    confirmarConsultaHandler = module.get(ConfirmarConsultaHandler);
+    checkInConsultaHandler = module.get(CheckInConsultaHandler);
+    iniciarAtendimentoConsultaHandler = module.get(IniciarAtendimentoConsultaHandler);
+    concluirConsultaHandler = module.get(ConcluirConsultaHandler);
+    cancelarConsultaHandler = module.get(CancelarConsultaHandler);
+    remarcarConsultaHandler = module.get(RemarcarConsultaHandler);
+    excluirConsultaHandler = module.get(ExcluirConsultaHandler);
+    executarAcaoConsultaHandler = module.get(ExecutarAcaoConsultaHandler);
+    processarSlaConsultasHandler = module.get(ProcessarSlaConsultasHandler);
+
+    listConsultasSummaryHandler = module.get(ListConsultasSummaryHandler);
+    getConsultaByIdHandler = module.get(GetConsultaByIdHandler);
+    getHistoricoConsultaHandler = module.get(GetHistoricoConsultaHandler);
+    getAcoesDisponiveisHandler = module.get(GetAcoesDisponiveisHandler);
 
     asyncLockService = module.get(AsyncLockService);
     slaManagerService = module.get(SlaManagerService);
@@ -147,207 +185,272 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
     });
   });
 
-  describe('Consultas CRUD e Proibição de Alteração Arbitrária de Status', () => {
-    it('deve listar consultas', async () => {
-      const consultas = await listConsultas.execute();
+  describe('CQRS Segregação: Commands (Escrita) e Queries (Leitura)', () => {
+    it('QUERY (Leitura): deve listar projeções sumarizadas (ConsultaSummaryDto) com campos achatados e dados de paciente/médico', async () => {
+      const consultas = await listConsultasSummaryHandler.execute(new ListConsultasSummaryQuery());
       expect(consultas.length).toBeGreaterThan(0);
+      expect(consultas[0].pacienteNome).toBeDefined();
+      expect(consultas[0].medicoNome).toBeDefined();
+      expect(consultas[0].especialidade).toBeDefined();
+      expect(consultas[0].status).toBeDefined();
     });
 
-    it('deve criar uma nova consulta agendada', async () => {
-      const consulta = await createConsulta.execute({
-        pacienteId: 1,
-        medicoId: 4,
-        data: '2026-10-01',
-        horario: '09:00',
-      });
-      expect(consulta.status).toBe('AGENDADA');
-    });
-
-    it('deve rejeitar horário ocupado para o mesmo médico', async () => {
-      await expect(
-        createConsulta.execute({
-          pacienteId: 3,
-          medicoId: 1,
-          data: '2026-09-20',
-          horario: '08:00',
+    it('COMMAND (Escrita): AgendarConsultaCommand deve retornar estritamente { id: number }, nunca o objeto completo recém-salvo', async () => {
+      const resultado = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 1,
+          medicoId: 4,
+          data: '2026-10-01',
+          horario: '09:00',
         }),
+      );
+
+      // Regra fundamental de CQRS: Command retorna apenas id / identificador
+      expect(resultado).toEqual({ id: expect.any(Number) });
+      expect((resultado as any).status).toBeUndefined();
+      expect((resultado as any).pacienteId).toBeUndefined();
+
+      // Para ler os dados, utiliza-se a Query (GetConsultaByIdQuery)
+      const projecao = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(resultado.id));
+      expect(projecao.id).toBe(resultado.id);
+      expect(projecao.status).toBe('AGENDADA');
+    });
+
+    it('COMMAND (Escrita): deve rejeitar horário ocupado para o mesmo médico via Lock concorrente', async () => {
+      await expect(
+        agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 3,
+            medicoId: 1,
+            data: '2026-09-20',
+            horario: '08:00',
+          }),
+        ),
       ).rejects.toThrow('O médico já possui uma consulta agendada para esse horário.');
     });
 
-    it('PROIBIÇÃO DE ALTERAÇÃO ARBITRÁRIA: deve rejeitar alteração de status via formulário direto / update', async () => {
+    it('PROIBIÇÃO DE ALTERAÇÃO ARBITRÁRIA: RemarcarConsultaCommand deve barrar alteração de status via formulário direto', async () => {
       await expect(
-        updateConsulta.execute(1, {
-          status: 'CONFIRMADA',
-        }),
+        remarcarConsultaHandler.execute(
+          new RemarcarConsultaCommand(1, {
+            status: 'CONFIRMADA',
+          }),
+        ),
       ).rejects.toThrow(
         'Alteração arbitrária de status via formulário direto é estritamente proibida',
       );
     });
 
-    it('deve permitir atualizar dados cadastrais (ex: data/horário) de consulta ativa', async () => {
-      const atualizada = await updateConsulta.execute(1, {
-        horario: '08:30',
-      });
+    it('COMMAND (Escrita): RemarcarConsultaCommand deve permitir atualizar horário retornando apenas { id: number }', async () => {
+      const resultado = await remarcarConsultaHandler.execute(
+        new RemarcarConsultaCommand(1, {
+          horario: '08:30',
+        }),
+      );
+      expect(resultado).toEqual({ id: 1 });
+
+      const atualizada = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(1));
       expect(atualizada.horario).toBe('08:30');
     });
 
-    it('deve excluir uma consulta', async () => {
-      const consulta = await createConsulta.execute({
-        pacienteId: 2,
-        medicoId: 3,
-        data: '2026-11-15',
-        horario: '16:00',
-      });
-      const removida = await deleteConsulta.execute(consulta.id);
-      expect(removida).toBe(true);
+    it('COMMAND (Escrita): ExcluirConsultaCommand deve excluir uma consulta retornando void', async () => {
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 2,
+          medicoId: 3,
+          data: '2026-11-15',
+          horario: '16:00',
+        }),
+      );
+
+      const resultado = await excluirConsultaHandler.execute(new ExcluirConsultaCommand(nova.id));
+      expect(resultado).toBeUndefined();
+
+      await expect(
+        getConsultaByIdHandler.execute(new GetConsultaByIdQuery(nova.id)),
+      ).rejects.toThrow('não encontrada');
     });
   });
 
-  describe('1.A - Máquina de Estados Finita e Transições Restritas', () => {
-    it('deve realizar o fluxo de transição completo por ações explícitas (confirmar -> check-in -> iniciar atendimento -> concluir)', async () => {
-      const nova = await createConsulta.execute({
-        pacienteId: 2,
-        medicoId: 2,
-        data: '2026-12-01',
-        horario: '10:00',
-      });
-      expect(nova.status).toBe('AGENDADA');
+  describe('1.A - Máquina de Estados Finita e Transições Restritas via CQRS Commands', () => {
+    it('deve realizar o fluxo de transição completo por Commands de intenção específica (Confirmar -> CheckIn -> IniciarAtendimento -> Concluir)', async () => {
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 2,
+          medicoId: 2,
+          data: '2026-12-01',
+          horario: '10:00',
+        }),
+      );
 
-      const confirmada = await executarAcaoConsulta.execute(nova.id, {
-        acao: 'CONFIRMAR',
-        actorId: 2,
-        actorRole: 'PACIENTE',
-      });
-      expect(confirmada.status).toBe('CONFIRMADA');
+      // 1. ConfirmarConsultaCommand
+      const resConfirmar = await confirmarConsultaHandler.execute(
+        new ConfirmarConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'PACIENTE',
+        }),
+      );
+      expect(resConfirmar).toEqual({ id: nova.id });
+      let consulta = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(nova.id));
+      expect(consulta.status).toBe('CONFIRMADA');
 
-      const emCheckIn = await executarAcaoConsulta.execute(nova.id, {
-        acao: 'CHECK_IN',
-        actorId: 99,
-        actorRole: 'RECEPCIONISTA',
-      });
-      expect(emCheckIn.status).toBe('CHECK_IN');
-      expect(emCheckIn.dataCheckIn).toBeDefined();
+      // 2. CheckInConsultaCommand
+      const resCheckIn = await checkInConsultaHandler.execute(
+        new CheckInConsultaCommand({
+          id: nova.id,
+          actorId: 99,
+          actorRole: 'RECEPCIONISTA',
+        }),
+      );
+      expect(resCheckIn).toEqual({ id: nova.id });
+      consulta = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(nova.id));
+      expect(consulta.status).toBe('CHECK_IN');
+      expect(consulta.dataCheckIn).toBeDefined();
 
-      const emAtendimento = await executarAcaoConsulta.execute(nova.id, {
-        acao: 'INICIAR_ATENDIMENTO',
-        actorId: 2,
-        actorRole: 'MEDICO',
-      });
-      expect(emAtendimento.status).toBe('EM_ATENDIMENTO');
+      // 3. IniciarAtendimentoConsultaCommand
+      const resAtendimento = await iniciarAtendimentoConsultaHandler.execute(
+        new IniciarAtendimentoConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'MEDICO',
+        }),
+      );
+      expect(resAtendimento).toEqual({ id: nova.id });
+      consulta = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(nova.id));
+      expect(consulta.status).toBe('EM_ATENDIMENTO');
 
-      const realizada = await executarAcaoConsulta.execute(nova.id, {
-        acao: 'CONCLUIR',
-        actorId: 2,
-        actorRole: 'MEDICO',
-        payload: {
+      // 4. ConcluirConsultaCommand
+      const resConcluir = await concluirConsultaHandler.execute(
+        new ConcluirConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'MEDICO',
           prontuario: 'Paciente avaliado clinicamente. Ausência de sintomas agudos.',
           diagnostico: 'Exame de rotina dentro dos parâmetros normais.',
           prescricao: 'Manter hábitos saudáveis e retorno em 6 meses.',
-        },
-      });
-      expect(realizada.status).toBe('REALIZADA');
-      expect(realizada.prontuario).toContain('Paciente avaliado clinicamente');
-      expect(realizada.diagnostico).toContain('Exame de rotina');
+        }),
+      );
+      expect(resConcluir).toEqual({ id: nova.id });
+      consulta = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(nova.id));
+      expect(consulta.status).toBe('REALIZADA');
+      expect(consulta.prontuario).toContain('Paciente avaliado clinicamente');
+      expect(consulta.diagnostico).toContain('Exame de rotina');
     });
 
     it('deve rejeitar transições ilegais de estado na FSM (ex: tentar concluir a partir de AGENDADA)', async () => {
-      const nova = await createConsulta.execute({
-        pacienteId: 1,
-        medicoId: 3,
-        data: '2026-12-02',
-        horario: '11:00',
-      });
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 1,
+          medicoId: 3,
+          data: '2026-12-02',
+          horario: '11:00',
+        }),
+      );
 
       await expect(
-        executarAcaoConsulta.execute(nova.id, {
-          acao: 'CONCLUIR',
-          actorId: 3,
-          actorRole: 'MEDICO',
-          payload: {
+        concluirConsultaHandler.execute(
+          new ConcluirConsultaCommand({
+            id: nova.id,
+            actorId: 3,
+            actorRole: 'MEDICO',
             prontuario: 'Laudo válido',
             diagnostico: 'Diagnóstico válido',
-          },
-        }),
+          }),
+        ),
       ).rejects.toThrow('Transição inválida');
     });
 
     describe('Matriz de Permissões (RBAC) por Estado e Ação', () => {
       it('deve impedir que PACIENTE execute check-in ou inicie atendimento', async () => {
         await expect(
-          executarAcaoConsulta.execute(2, {
-            acao: 'CHECK_IN',
-            actorId: 2,
-            actorRole: 'PACIENTE',
-          }),
+          checkInConsultaHandler.execute(
+            new CheckInConsultaCommand({
+              id: 2,
+              actorId: 2,
+              actorRole: 'PACIENTE',
+            }),
+          ),
         ).rejects.toThrow(ForbiddenError);
       });
 
       it('deve impedir que RECEPCIONISTA conclua a consulta médica', async () => {
-        const emAtendimento = await executarAcaoConsulta.execute(3, {
-          acao: 'INICIAR_ATENDIMENTO',
-          actorId: 3,
-          actorRole: 'MEDICO',
-        });
-        expect(emAtendimento.status).toBe('EM_ATENDIMENTO');
+        await iniciarAtendimentoConsultaHandler.execute(
+          new IniciarAtendimentoConsultaCommand({
+            id: 3,
+            actorId: 3,
+            actorRole: 'MEDICO',
+          }),
+        );
 
         await expect(
-          executarAcaoConsulta.execute(3, {
-            acao: 'CONCLUIR',
-            actorId: 99,
-            actorRole: 'RECEPCIONISTA',
-            payload: {
+          concluirConsultaHandler.execute(
+            new ConcluirConsultaCommand({
+              id: 3,
+              actorId: 99,
+              actorRole: 'RECEPCIONISTA',
               prontuario: 'Prontuário preenchido',
               diagnostico: 'Diagnóstico preenchido',
-            },
-          }),
+            }),
+          ),
         ).rejects.toThrow(ForbiddenError);
       });
 
       it('deve impedir que MÉDICO faça check-in (papel exclusivo de recepção/admin)', async () => {
         await expect(
-          executarAcaoConsulta.execute(2, {
-            acao: 'CHECK_IN',
-            actorId: 2,
-            actorRole: 'MEDICO',
-          }),
+          checkInConsultaHandler.execute(
+            new CheckInConsultaCommand({
+              id: 2,
+              actorId: 2,
+              actorRole: 'MEDICO',
+            }),
+          ),
         ).rejects.toThrow(ForbiddenError);
       });
     });
 
     describe('Guardas de Transição (Transition Guards)', () => {
       it('GUARDA DE LAUDO/PRONTUÁRIO: deve impedir conclusão se laudo/prontuário não estiver preenchido', async () => {
-        const c = await createConsulta.execute({
-          pacienteId: 1,
-          medicoId: 1,
-          data: '2026-12-05',
-          horario: '14:00',
-        });
-        await executarAcaoConsulta.execute(c.id, {
-          acao: 'CONFIRMAR',
-          actorId: 1,
-          actorRole: 'PACIENTE',
-        });
-        await executarAcaoConsulta.execute(c.id, {
-          acao: 'CHECK_IN',
-          actorId: 50,
-          actorRole: 'RECEPCIONISTA',
-        });
-        await executarAcaoConsulta.execute(c.id, {
-          acao: 'INICIAR_ATENDIMENTO',
-          actorId: 1,
-          actorRole: 'MEDICO',
-        });
-
-        await expect(
-          executarAcaoConsulta.execute(c.id, {
-            acao: 'CONCLUIR',
+        const nova = await agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 1,
+            medicoId: 1,
+            data: '2026-12-05',
+            horario: '14:00',
+          }),
+        );
+        await confirmarConsultaHandler.execute(
+          new ConfirmarConsultaCommand({
+            id: nova.id,
+            actorId: 1,
+            actorRole: 'PACIENTE',
+          }),
+        );
+        await checkInConsultaHandler.execute(
+          new CheckInConsultaCommand({
+            id: nova.id,
+            actorId: 50,
+            actorRole: 'RECEPCIONISTA',
+          }),
+        );
+        await iniciarAtendimentoConsultaHandler.execute(
+          new IniciarAtendimentoConsultaCommand({
+            id: nova.id,
             actorId: 1,
             actorRole: 'MEDICO',
-            payload: {
+          }),
+        );
+
+        await expect(
+          concluirConsultaHandler.execute(
+            new ConcluirConsultaCommand({
+              id: nova.id,
+              actorId: 1,
+              actorRole: 'MEDICO',
               prontuario: '',
               diagnostico: 'Gripe sazonal',
-            },
-          }),
+            }),
+          ),
         ).rejects.toThrow(
           'Guarda de Transição violada: É obrigatório o preenchimento detalhado do laudo/prontuário médico',
         );
@@ -355,14 +458,14 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
 
       it('GUARDA DE JUSTIFICATIVA: deve impedir cancelamento sem justificativa formal', async () => {
         await expect(
-          executarAcaoConsulta.execute(6, {
-            acao: 'CANCELAR',
-            actorId: 1,
-            actorRole: 'RECEPCIONISTA',
-            payload: {
+          cancelarConsultaHandler.execute(
+            new CancelarConsultaCommand({
+              id: 6,
+              actorId: 1,
+              actorRole: 'RECEPCIONISTA',
               justificativa: '  ',
-            },
-          }),
+            }),
+          ),
         ).rejects.toThrow(
           'Guarda de Transição violada: O cancelamento da consulta exige uma justificativa formal',
         );
@@ -373,19 +476,23 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
   describe('1.B - Regras de Negócio e Conflitos Assíncronos', () => {
     describe('Concorrência e Locks (Async Mutex & OCC)', () => {
       it('LOCK DE RECURSO: deve tratar agendamento concorrente do mesmo médico/horário garantindo exclusão mútua', async () => {
-        const agendamento1 = createConsulta.execute({
-          pacienteId: 1,
-          medicoId: 3,
-          data: '2026-12-25',
-          horario: '15:00',
-        });
+        const agendamento1 = agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 1,
+            medicoId: 3,
+            data: '2026-12-25',
+            horario: '15:00',
+          }),
+        );
 
-        const agendamento2 = createConsulta.execute({
-          pacienteId: 2,
-          medicoId: 3,
-          data: '2026-12-25',
-          horario: '15:00',
-        });
+        const agendamento2 = agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 2,
+            medicoId: 3,
+            data: '2026-12-25',
+            horario: '15:00',
+          }),
+        );
 
         const resultados = await Promise.allSettled([agendamento1, agendamento2]);
         const sucessos = resultados.filter((r) => r.status === 'fulfilled');
@@ -401,32 +508,39 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
       });
 
       it('CONTROLE DE CONCORRÊNCIA OTIMISTA (OCC): deve barrar atualização se a versão enviada estiver defasada', async () => {
-        const consultaInicial = await listConsultas.execute();
-        const c1 = consultaInicial.find((c) => c.id === 1)!;
-        expect(c1.version).toBe(1);
+        const consultaInicial = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(1));
+        expect(consultaInicial.version).toBe(1);
 
-        const atualizadaA = await updateConsulta.execute(1, {
-          horario: '08:45',
-          version: 1,
-        });
+        await remarcarConsultaHandler.execute(
+          new RemarcarConsultaCommand(1, {
+            horario: '08:45',
+            version: 1,
+          }),
+        );
+
+        const atualizadaA = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(1));
         expect(atualizadaA.version).toBe(2);
 
         await expect(
-          updateConsulta.execute(1, {
-            horario: '08:50',
-            version: 1,
-          }),
+          remarcarConsultaHandler.execute(
+            new RemarcarConsultaCommand(1, {
+              horario: '08:50',
+              version: 1,
+            }),
+          ),
         ).rejects.toThrow(ConflictError);
       });
 
       it('CONTROLE DE CONCORRÊNCIA OTIMISTA (OCC): deve barrar transição de ação se a versão estiver defasada', async () => {
         await expect(
-          executarAcaoConsulta.execute(2, {
-            acao: 'CHECK_IN',
-            actorId: 1,
-            actorRole: 'RECEPCIONISTA',
-            version: 99,
-          }),
+          checkInConsultaHandler.execute(
+            new CheckInConsultaCommand({
+              id: 2,
+              actorId: 1,
+              actorRole: 'RECEPCIONISTA',
+              version: 99,
+            }),
+          ),
         ).rejects.toThrow('Conflito de concorrência detectado (OCC)');
       });
     });
@@ -497,31 +611,37 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
       });
 
       it('PROCESSAMENTO EM LOTE DE SLA: deve varrer as consultas, expirar vencidas e escalonar atrasadas', async () => {
-        const consultaVencida = await createConsulta.execute({
-          pacienteId: 1,
-          medicoId: 4,
-          data: '2026-08-01',
-          horario: '10:00',
-          limiteConfirmacaoAt: '2026-07-31T10:00:00Z',
-        });
+        const nova = await agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 1,
+            medicoId: 4,
+            data: '2026-08-01',
+            horario: '10:00',
+            limiteConfirmacaoAt: '2026-07-31T10:00:00Z',
+          }),
+        );
 
-        const relatorio = await processarSlaConsultas.execute(new Date('2026-08-01T09:00:00Z'));
+        const relatorio = await processarSlaConsultasHandler.execute(
+          new ProcessarSlaConsultasCommand(new Date('2026-08-01T09:00:00Z')),
+        );
         expect(relatorio.totalAvaliado).toBeGreaterThan(0);
-        expect(relatorio.expiradas.some((e) => e.id === consultaVencida.id)).toBe(true);
+        expect(relatorio.expiradas.some((e) => e.id === nova.id)).toBe(true);
       });
     });
 
     describe('Rollback / Cancelamento Parcial', () => {
       it('AÇÕES COMPENSATÓRIAS: deve executar rollback liberando agenda, sala e estornando fila ao cancelar consulta em CHECK_IN', async () => {
-        const cancelada = await executarAcaoConsulta.execute(3, {
-          acao: 'CANCELAR',
-          actorId: 1,
-          actorRole: 'RECEPCIONISTA',
-          payload: {
+        const res = await cancelarConsultaHandler.execute(
+          new CancelarConsultaCommand({
+            id: 3,
+            actorId: 1,
+            actorRole: 'RECEPCIONISTA',
             justificativa: 'Paciente precisou ir embora devido a emergência familiar.',
-          },
-        });
+          }),
+        );
+        expect(res).toEqual({ id: 3 });
 
+        const cancelada = await getConsultaByIdHandler.execute(new GetConsultaByIdQuery(3));
         expect(cancelada.status).toBe('CANCELADA');
         expect(cancelada.compensacoesExecutadas).toBeDefined();
         expect(cancelada.compensacoesExecutadas?.length).toBe(3);
@@ -538,31 +658,38 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
       });
 
       it('DISPONIBILIDADE RESTAURADA: após o cancelamento com rollback, o mesmo horário deve ficar livre para novo agendamento', async () => {
-        const c = await createConsulta.execute({
-          pacienteId: 1,
-          medicoId: 2,
-          data: '2026-11-20',
-          horario: '17:00',
-        });
+        const nova = await agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 1,
+            medicoId: 2,
+            data: '2026-11-20',
+            horario: '17:00',
+          }),
+        );
 
-        await executarAcaoConsulta.execute(c.id, {
-          acao: 'CANCELAR',
-          actorId: 1,
-          actorRole: 'RECEPCIONISTA',
-          payload: {
+        await cancelarConsultaHandler.execute(
+          new CancelarConsultaCommand({
+            id: nova.id,
+            actorId: 1,
+            actorRole: 'RECEPCIONISTA',
             justificativa: 'Desistência formal do paciente.',
-          },
-        });
+          }),
+        );
 
-        const novoAgendamento = await createConsulta.execute({
-          pacienteId: 3,
-          medicoId: 2,
-          data: '2026-11-20',
-          horario: '17:00',
-        });
+        const novoAgendamento = await agendarConsultaHandler.execute(
+          new AgendarConsultaCommand({
+            pacienteId: 3,
+            medicoId: 2,
+            data: '2026-11-20',
+            horario: '17:00',
+          }),
+        );
 
         expect(novoAgendamento.id).toBeDefined();
-        expect(novoAgendamento.status).toBe('AGENDADA');
+        const consultaLida = await getConsultaByIdHandler.execute(
+          new GetConsultaByIdQuery(novoAgendamento.id),
+        );
+        expect(consultaLida.status).toBe('AGENDADA');
       });
     });
 
@@ -616,7 +743,8 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
       it('OCP & LSP: Permite adicionar novas políticas de SLA e handlers de Rollback sem alterar os orquestradores', async () => {
         rollbackManagerService.registrarHandler({
           nome: 'EstornoCoparticipacaoRollbackHandler',
-          executar: (ctx) => `COPARTICIPACAO_ESTORNADA: R$ 50,00 devolvidos ao Paciente #${ctx.consulta.pacienteId}.`,
+          executar: (ctx) =>
+            `COPARTICIPACAO_ESTORNADA: R$ 50,00 devolvidos ao Paciente #${ctx.consulta.pacienteId}.`,
         });
 
         const consultaMock = new Consulta(
@@ -644,27 +772,30 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
 
   describe('1.C - Rastreabilidade e Trilha de Auditoria (Audit Log & ACID Transactions)', () => {
     it('HISTÓRICO VINCULADO: toda alteração crítica de estado deve alimentar a tabela de auditoria', async () => {
-      // 1. Cria nova consulta
-      const c = await createConsulta.execute({
-        pacienteId: 1,
-        medicoId: 1,
-        data: '2026-12-10',
-        horario: '08:00',
-      });
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 1,
+          medicoId: 1,
+          data: '2026-12-10',
+          horario: '08:00',
+        }),
+      );
 
-      // 2. Transiciona para CONFIRMADA
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'CONFIRMAR',
-        actorId: 1,
-        actorRole: 'PACIENTE',
-      });
+      await confirmarConsultaHandler.execute(
+        new ConfirmarConsultaCommand({
+          id: nova.id,
+          actorId: 1,
+          actorRole: 'PACIENTE',
+        }),
+      );
 
-      // 3. Consulta histórico
-      const historicos = await getHistoricoConsulta.execute(c.id);
+      const historicos = await getHistoricoConsultaHandler.execute(
+        new GetHistoricoConsultaQuery(nova.id),
+      );
       expect(historicos.length).toBeGreaterThan(0);
 
       const ultimoRegistro = historicos[0];
-      expect(ultimoRegistro.consultaId).toBe(c.id);
+      expect(ultimoRegistro.consultaId).toBe(nova.id);
       expect(ultimoRegistro.estadoAnterior).toBe('AGENDADA');
       expect(ultimoRegistro.novoEstado).toBe('CONFIRMADA');
       expect(ultimoRegistro.autorId).toBe(1);
@@ -674,50 +805,58 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
     });
 
     it('HISTÓRICO CRONOLÓGICO: múltiplas ações devem acumular histórico sequencial sem sobrescrita', async () => {
-      const c = await createConsulta.execute({
-        pacienteId: 2,
-        medicoId: 2,
-        data: '2026-12-11',
-        horario: '09:00',
-      });
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 2,
+          medicoId: 2,
+          data: '2026-12-11',
+          horario: '09:00',
+        }),
+      );
 
       // Confirmar
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'CONFIRMAR',
-        actorId: 2,
-        actorRole: 'PACIENTE',
-      });
+      await confirmarConsultaHandler.execute(
+        new ConfirmarConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'PACIENTE',
+        }),
+      );
 
       // Check-in
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'CHECK_IN',
-        actorId: 10,
-        actorRole: 'RECEPCIONISTA',
-      });
+      await checkInConsultaHandler.execute(
+        new CheckInConsultaCommand({
+          id: nova.id,
+          actorId: 10,
+          actorRole: 'RECEPCIONISTA',
+        }),
+      );
 
       // Iniciar Atendimento
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'INICIAR_ATENDIMENTO',
-        actorId: 2,
-        actorRole: 'MEDICO',
-      });
+      await iniciarAtendimentoConsultaHandler.execute(
+        new IniciarAtendimentoConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'MEDICO',
+        }),
+      );
 
       // Concluir
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'CONCLUIR',
-        actorId: 2,
-        actorRole: 'MEDICO',
-        payload: {
+      await concluirConsultaHandler.execute(
+        new ConcluirConsultaCommand({
+          id: nova.id,
+          actorId: 2,
+          actorRole: 'MEDICO',
           prontuario: 'Exame de rotina concluído.',
           diagnostico: 'Paciente apto e saudável.',
-        },
-      });
+        }),
+      );
 
-      const historicoCompleto = await getHistoricoConsulta.execute(c.id);
-      // Devem existir 4 registros de histórico para as 4 ações executadas
+      const historicoCompleto = await getHistoricoConsultaHandler.execute(
+        new GetHistoricoConsultaQuery(nova.id),
+      );
       expect(historicoCompleto.length).toBe(4);
 
-      // Verificação da ordem e dos estados
       const estados = historicoCompleto.map((h) => `${h.estadoAnterior}->${h.novoEstado}`);
       expect(estados).toContain('AGENDADA->CONFIRMADA');
       expect(estados).toContain('CONFIRMADA->CHECK_IN');
@@ -726,55 +865,58 @@ describe('Clean Architecture, FSM, Concorrência, SLA, Rollback e Audit Log (Hos
     });
 
     it('TRANSAÇÃO ACID: se houver falha durante a gravação na transação, tudo deve sofrer rollback sem persistir dados parciais', async () => {
-      const c = await createConsulta.execute({
-        pacienteId: 3,
-        medicoId: 1,
-        data: '2026-12-12',
-        horario: '10:00',
-      });
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 3,
+          medicoId: 1,
+          data: '2026-12-12',
+          horario: '10:00',
+        }),
+      );
 
-      // Salva snapshot inicial
-      const historicosAntes = await getHistoricoConsulta.execute(c.id);
+      const historicosAntes = await getHistoricoConsultaHandler.execute(
+        new GetHistoricoConsultaQuery(nova.id),
+      );
       const totalHistoricosAntes = historicosAntes.length;
 
-      // Força erro dentro de uma transação ACID simulando falha de banco no meio do processo
       await expect(
         transactionManager.executarEmTransacao(async () => {
-          // Modifica a consulta
-          await consultaRepository.update(c.id, { status: 'CANCELADA' });
-
-          // Lança erro antes de consolidar a transação
+          await consultaRepository.update(nova.id, { status: 'CANCELADA' });
           throw new Error('Falha simulada de I/O de banco de dados');
         }),
       ).rejects.toThrow('Falha simulada de I/O de banco de dados');
 
-      // Verifica que a consulta sofreu ROLLBACK e voltou para AGENDADA
-      const consultaAposErro = await consultaRepository.findById(c.id);
+      const consultaAposErro = await consultaRepository.findById(nova.id);
       expect(consultaAposErro?.status).toBe('AGENDADA');
 
-      // Verifica que nenhum histórico corrompido foi gravado
-      const historicosDepois = await getHistoricoConsulta.execute(c.id);
+      const historicosDepois = await getHistoricoConsultaHandler.execute(
+        new GetHistoricoConsultaQuery(nova.id),
+      );
       expect(historicosDepois.length).toBe(totalHistoricosAntes);
     });
 
     it('AUDITORIA DE CANCELAMENTO COM COMPENSAÇÕES: o log de auditoria deve conter justificativa e o registro das compensações', async () => {
-      const c = await createConsulta.execute({
-        pacienteId: 1,
-        medicoId: 3,
-        data: '2026-12-15',
-        horario: '14:00',
-      });
+      const nova = await agendarConsultaHandler.execute(
+        new AgendarConsultaCommand({
+          pacienteId: 1,
+          medicoId: 3,
+          data: '2026-12-15',
+          horario: '14:00',
+        }),
+      );
 
-      await executarAcaoConsulta.execute(c.id, {
-        acao: 'CANCELAR',
-        actorId: 99,
-        actorRole: 'RECEPCIONISTA',
-        payload: {
+      await cancelarConsultaHandler.execute(
+        new CancelarConsultaCommand({
+          id: nova.id,
+          actorId: 99,
+          actorRole: 'RECEPCIONISTA',
           justificativa: 'Paciente informou motivo de força maior para o cancelamento.',
-        },
-      });
+        }),
+      );
 
-      const historicos = await getHistoricoConsulta.execute(c.id);
+      const historicos = await getHistoricoConsultaHandler.execute(
+        new GetHistoricoConsultaQuery(nova.id),
+      );
       const logCancelamento = historicos.find((h) => h.novoEstado === 'CANCELADA');
       expect(logCancelamento).toBeDefined();
       expect(logCancelamento?.justificativa).toContain('motivo de força maior');
