@@ -1,22 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConflictError, NotFoundError } from '../../../core/errors/domain.error';
 import { AsyncLockService } from '../../../domain/concurrency/async-lock.service';
-import { Consulta } from '../../../domain/entities/consulta.entity';
 import { CONSULTA_REPOSITORY, IConsultaRepository } from '../../../domain/repositories/consulta.repository.interface';
 import { IMedicoRepository, MEDICO_REPOSITORY } from '../../../domain/repositories/medico.repository.interface';
 import { IPacienteRepository, PACIENTE_REPOSITORY } from '../../../domain/repositories/paciente.repository.interface';
+import { AgendarConsultaCommand } from './agendar-consulta.command';
 
-export interface CreateConsultaInput {
-  pacienteId: number;
-  medicoId: number;
-  data: string;
-  horario: string;
-  limiteConfirmacaoAt?: string;
-  salaId?: number;
-}
-
+/**
+ * Handler de Escrita: AgendarConsultaHandler
+ * Executa validações de invariantes de domínio, trava concorrente (Lock) e mutação.
+ * Regra CQRS: Retorna apenas o identificador { id: number }, nunca a entidade inteira.
+ */
 @Injectable()
-export class CreateConsultaUseCase {
+export class AgendarConsultaHandler {
   constructor(
     @Inject(CONSULTA_REPOSITORY)
     private readonly consultaRepository: IConsultaRepository,
@@ -27,47 +23,47 @@ export class CreateConsultaUseCase {
     private readonly asyncLockService: AsyncLockService,
   ) {}
 
-  async execute(input: CreateConsultaInput): Promise<Consulta> {
-    const paciente = await this.pacienteRepository.findById(input.pacienteId);
+  async execute(command: AgendarConsultaCommand): Promise<{ id: number }> {
+    const paciente = await this.pacienteRepository.findById(command.pacienteId);
     if (!paciente) {
-      throw new NotFoundError(`Paciente #${input.pacienteId} não encontrado.`);
+      throw new NotFoundError(`Paciente #${command.pacienteId} não encontrado.`);
     }
 
-    const medico = await this.medicoRepository.findById(input.medicoId);
+    const medico = await this.medicoRepository.findById(command.medicoId);
     if (!medico) {
-      throw new NotFoundError(`Médico #${input.medicoId} não encontrado.`);
+      throw new NotFoundError(`Médico #${command.medicoId} não encontrado.`);
     }
 
-    // LOCK ASSÍNCRONO: Proteção contra concorrência e agendamento simultâneo do mesmo médico/horário
-    // Análogo ao projeto de Kayky (Coworking/Salas) ou Júlio César (Consultas)
-    const lockKey = `medico:${input.medicoId}:${input.data}:${input.horario}`;
+    const lockKey = `medico:${command.medicoId}:${command.data}:${command.horario}`;
 
     return await this.asyncLockService.withLock(lockKey, async () => {
       const conflito = await this.consultaRepository.findByMedicoEHorario(
-        input.medicoId,
-        input.data,
-        input.horario,
+        command.medicoId,
+        command.data,
+        command.horario,
       );
       if (conflito) {
         throw new ConflictError('O médico já possui uma consulta agendada para esse horário.');
       }
 
-      // Definição de prazo de SLA de confirmação prévia (padrão: 24 horas antes do horário da consulta)
-      const dataHoraConsulta = new Date(`${input.data}T${input.horario}:00`);
+      const dataHoraConsulta = new Date(`${command.data}T${command.horario}:00`);
       const limiteConfirmacaoCalculado = new Date(
         dataHoraConsulta.getTime() - 24 * 60 * 60 * 1000,
       ).toISOString();
 
-      return await this.consultaRepository.create({
-        pacienteId: input.pacienteId,
-        medicoId: input.medicoId,
-        data: input.data,
-        horario: input.horario,
+      const novaConsulta = await this.consultaRepository.create({
+        pacienteId: command.pacienteId,
+        medicoId: command.medicoId,
+        data: command.data,
+        horario: command.horario,
         status: 'AGENDADA',
-        limiteConfirmacaoAt: input.limiteConfirmacaoAt ?? limiteConfirmacaoCalculado,
-        salaId: input.salaId,
+        limiteConfirmacaoAt: command.limiteConfirmacaoAt ?? limiteConfirmacaoCalculado,
+        salaId: command.salaId,
         prioridade: 'NORMAL',
       });
+
+      // Retorno estrito CQRS: apenas identificador
+      return { id: novaConsulta.id };
     });
   }
 }

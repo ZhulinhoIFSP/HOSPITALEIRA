@@ -9,46 +9,58 @@ import {
   useState,
 } from 'react';
 import {
-  atualizarConsulta as atualizarConsultaNaApi,
+  agendarConsulta as agendarConsultaCommand,
   atualizarMedico as atualizarMedicoNaApi,
   atualizarPaciente as atualizarPacienteNaApi,
   buscarConsultas,
   buscarMedicos,
   buscarPacientes,
-  criarConsulta as criarConsultaNaApi,
+  cancelarConsulta as cancelarConsultaCommand,
+  checkInConsulta as checkInConsultaCommand,
+  concluirConsulta as concluirConsultaCommand,
+  confirmarConsulta as confirmarConsultaCommand,
   criarMedico as criarMedicoNaApi,
   criarPaciente as criarPacienteNaApi,
-  excluirConsulta as excluirConsultaNaApi,
+  excluirConsulta as excluirConsultaCommand,
   excluirMedico as excluirMedicoNaApi,
   excluirPaciente as excluirPacienteNaApi,
-  executarAcaoConsulta as executarAcaoConsultaNaApi,
-  sincronizarConsultas,
+  iniciarAtendimentoConsulta as iniciarAtendimentoCommand,
+  remarcarConsulta as remarcarConsultaCommand,
 } from '@/lib/api';
 import { carregarConsultas, salvarConsultas } from '@/lib/storage';
 import {
-  Consulta,
-  DadosConsulta,
+  AgendarConsultaCommandPayload,
+  CommandIdResult,
+  ConsultaSummaryDto,
   DadosMedico,
   DadosPaciente,
   Medico,
   Paciente,
+  RemarcarConsultaCommandPayload,
   StatusConsulta,
 } from '@/types/consulta';
 
 type Contexto = {
-  consultas: Consulta[];
+  consultas: ConsultaSummaryDto[];
   pacientes: Paciente[];
   medicos: Medico[];
   loading: boolean;
   error: string;
   recarregar: () => Promise<void>;
-  // Consultas CRUD
-  criarConsulta: (dados: DadosConsulta) => Promise<Consulta>;
-  editarConsulta: (
+  // Consultas CQRS (Commands retornam { id } ou void; lista atualizada via Query)
+  criarConsulta: (dados: AgendarConsultaCommandPayload) => Promise<CommandIdResult>;
+  editarConsulta: (id: number, dados: RemarcarConsultaCommandPayload) => Promise<CommandIdResult>;
+  alterarStatus: (
     id: number,
-    dados: Partial<DadosConsulta & { status?: StatusConsulta }>,
-  ) => Promise<Consulta>;
-  alterarStatus: (id: number, status: StatusConsulta) => Promise<Consulta>;
+    status: StatusConsulta,
+    extras?: {
+      prontuario?: string;
+      diagnostico?: string;
+      prescricao?: string;
+      justificativa?: string;
+      version?: number;
+    },
+  ) => Promise<CommandIdResult>;
   excluirConsulta: (id: number) => Promise<void>;
   // Pacientes CRUD
   criarPaciente: (dados: DadosPaciente) => Promise<Paciente>;
@@ -63,13 +75,13 @@ type Contexto = {
 const ConsultaContext = createContext<Contexto | null>(null);
 
 export function ConsultaProvider({ children }: { children: ReactNode }) {
-  const [consultas, setConsultas] = useState<Consulta[]>([]);
+  const [consultas, setConsultas] = useState<ConsultaSummaryDto[]>([]);
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [medicos, setMedicos] = useState<Medico[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  function atualizarConsultasLocalmente(novas: Consulta[]) {
+  function atualizarConsultasLocalmente(novas: ConsultaSummaryDto[]) {
     setConsultas(novas);
     salvarConsultas(novas);
   }
@@ -93,96 +105,94 @@ export function ConsultaProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     async function iniciar() {
       try {
-        const [catalogoPacientes, catalogoMedicos] = await Promise.all([
-          buscarPacientes(),
-          buscarMedicos(),
-        ]);
-        setPacientes(catalogoPacientes);
-        setMedicos(catalogoMedicos);
-
-        const locais = carregarConsultas();
-        if (locais && locais.length > 0) {
-          atualizarConsultasLocalmente(locais);
-          try {
-            await sincronizarConsultas(locais);
-          } catch {
-            // Se falhar sincronização com server, mantém locais
-          }
-        } else {
-          atualizarConsultasLocalmente(await buscarConsultas());
-        }
+        await recarregar();
       } catch (erro) {
+        const cache = carregarConsultas();
+        if (cache) setConsultas(cache);
         setError(erro instanceof Error ? erro.message : 'Não foi possível carregar os dados.');
       } finally {
         setLoading(false);
       }
     }
     void iniciar();
-  }, []);
+  }, [recarregar]);
 
-  // Consultas
-  async function criarConsulta(dados: DadosConsulta) {
-    const consulta = await criarConsultaNaApi(dados);
-    atualizarConsultasLocalmente([...consultas, consulta]);
-    return consulta;
+  // Consultas (Commands de Escrita seguidos de Query para atualizar projeções)
+  async function criarConsulta(dados: AgendarConsultaCommandPayload): Promise<CommandIdResult> {
+    const resultado = await agendarConsultaCommand(dados);
+    await recarregar();
+    return resultado;
   }
 
   async function editarConsulta(
     id: number,
-    dados: Partial<DadosConsulta & { status?: StatusConsulta }>,
-  ) {
-    const consulta = await atualizarConsultaNaApi(id, dados);
-    atualizarConsultasLocalmente(
-      consultas.map((item) => (item.id === id ? consulta : item)),
-    );
-    return consulta;
+    dados: RemarcarConsultaCommandPayload,
+  ): Promise<CommandIdResult> {
+    const resultado = await remarcarConsultaCommand(id, dados);
+    await recarregar();
+    return resultado;
   }
 
-  async function alterarStatus(id: number, status: StatusConsulta) {
-    let acao: string;
-    let actorRole = 'RECEPCIONISTA';
-    let payload: Record<string, unknown> | undefined = undefined;
+  async function alterarStatus(
+    id: number,
+    status: StatusConsulta,
+    extras?: {
+      prontuario?: string;
+      diagnostico?: string;
+      prescricao?: string;
+      justificativa?: string;
+      version?: number;
+    },
+  ): Promise<CommandIdResult> {
+    let resultado: CommandIdResult;
 
     if (status === 'CONFIRMADA') {
-      acao = 'CONFIRMAR';
-      actorRole = 'PACIENTE';
+      resultado = await confirmarConsultaCommand(id, {
+        actorId: 1,
+        actorRole: 'PACIENTE',
+        version: extras?.version,
+      });
     } else if (status === 'CHECK_IN') {
-      acao = 'CHECK_IN';
-      actorRole = 'RECEPCIONISTA';
+      resultado = await checkInConsultaCommand(id, {
+        actorId: 1,
+        actorRole: 'RECEPCIONISTA',
+        version: extras?.version,
+      });
     } else if (status === 'EM_ATENDIMENTO') {
-      acao = 'INICIAR_ATENDIMENTO';
-      actorRole = 'MEDICO';
+      resultado = await iniciarAtendimentoCommand(id, {
+        actorId: 1,
+        actorRole: 'MEDICO',
+        version: extras?.version,
+      });
     } else if (status === 'REALIZADA') {
-      acao = 'CONCLUIR';
-      actorRole = 'MEDICO';
-      payload = {
-        prontuario: 'Atendimento clínico concluído pelo médico responsável.',
-        diagnostico: 'Avaliação clínica geral realizada sem queixas agudas.',
-      };
+      resultado = await concluirConsultaCommand(id, {
+        actorId: 1,
+        actorRole: 'MEDICO',
+        version: extras?.version,
+        prontuario:
+          extras?.prontuario || 'Atendimento clínico concluído pelo médico responsável.',
+        diagnostico:
+          extras?.diagnostico || 'Avaliação clínica geral realizada sem queixas agudas.',
+        prescricao: extras?.prescricao,
+      });
     } else if (status === 'CANCELADA') {
-      acao = 'CANCELAR';
-      actorRole = 'RECEPCIONISTA';
-      payload = {
-        justificativa: 'Cancelamento solicitado via interface do sistema.',
-      };
+      resultado = await cancelarConsultaCommand(id, {
+        actorId: 1,
+        actorRole: 'RECEPCIONISTA',
+        version: extras?.version,
+        justificativa:
+          extras?.justificativa || 'Cancelamento solicitado via interface do sistema.',
+      });
     } else {
-      throw new Error(`Ação não mapeada para o status ${status}`);
+      throw new Error(`Command não mapeado para o status ${status}`);
     }
 
-    const consulta = await executarAcaoConsultaNaApi(id, {
-      acao,
-      actorId: 1,
-      actorRole,
-      payload,
-    });
-    atualizarConsultasLocalmente(
-      consultas.map((item) => (item.id === id ? consulta : item)),
-    );
-    return consulta;
+    await recarregar();
+    return resultado;
   }
 
-  async function excluirConsulta(id: number) {
-    await excluirConsultaNaApi(id);
+  async function excluirConsulta(id: number): Promise<void> {
+    await excluirConsultaCommand(id);
     atualizarConsultasLocalmente(consultas.filter((item) => item.id !== id));
   }
 

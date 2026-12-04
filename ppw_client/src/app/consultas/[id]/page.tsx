@@ -2,11 +2,16 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { ConsultaStatusBadge } from '@/components/consultas/consulta-status-badge';
 import { useConsultas } from '@/components/consultas/consulta-provider';
 import { Modal } from '@/components/ui/modal';
-import { StatusConsulta } from '@/types/consulta';
+import { buscarConsultaPorId, buscarHistoricoConsulta } from '@/lib/api';
+import {
+  ConsultaDetailReadDto,
+  HistoricoConsultaReadDto,
+  StatusConsulta,
+} from '@/types/consulta';
 
 const proximaAcao: Partial<Record<StatusConsulta, { texto: string; status: StatusConsulta }>> = {
   AGENDADA: { texto: 'Confirmar pelo paciente', status: 'CONFIRMADA' },
@@ -21,27 +26,48 @@ export default function DetalheConsulta() {
   const id = Number(params?.id);
 
   const {
-    consultas,
     pacientes,
     medicos,
-    loading,
+    loading: loadingProvider,
     alterarStatus,
     editarConsulta,
     excluirConsulta,
   } = useConsultas();
 
+  const [consultaDetalhe, setConsultaDetalhe] = useState<ConsultaDetailReadDto | null>(null);
+  const [historico, setHistorico] = useState<HistoricoConsultaReadDto[]>([]);
+  const [carregandoDetalhe, setCarregandoDetalhe] = useState(true);
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [editando, setEditando] = useState(false);
   const [modalExcluirAberto, setModalExcluirAberto] = useState(false);
 
-  if (loading) {
-    return <p className="text-slate-600">Carregando consultas...</p>;
+  const carregarDetalhe = useCallback(async () => {
+    if (!Number.isFinite(id)) return;
+    setCarregandoDetalhe(true);
+    try {
+      const [detalhe, logs] = await Promise.all([
+        buscarConsultaPorId(id),
+        buscarHistoricoConsulta(id),
+      ]);
+      setConsultaDetalhe(detalhe);
+      setHistorico(logs);
+    } catch {
+      setConsultaDetalhe(null);
+    } finally {
+      setCarregandoDetalhe(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void carregarDetalhe();
+  }, [carregarDetalhe]);
+
+  if (loadingProvider || carregandoDetalhe) {
+    return <p className="text-slate-600">Carregando detalhes da consulta...</p>;
   }
 
-  const consulta = consultas.find((item) => item.id === id);
-
-  if (!consulta) {
+  if (!consultaDetalhe) {
     return (
       <div className="py-12 text-center">
         <h1 className="text-2xl font-bold text-slate-800">Consulta #{id} não encontrada</h1>
@@ -56,16 +82,17 @@ export default function DetalheConsulta() {
     );
   }
 
-  const consultaAtual = consulta;
-  const paciente = pacientes.find((item) => item.id === consultaAtual.pacienteId);
-  const medico = medicos.find((item) => item.id === consultaAtual.medicoId);
+  const consultaAtual = consultaDetalhe;
   const acao = proximaAcao[consultaAtual.status];
 
   async function mudarStatus(status: StatusConsulta) {
     setErro('');
     setSalvando(true);
     try {
-      await alterarStatus(consultaAtual.id, status);
+      await alterarStatus(consultaAtual.id, status, {
+        version: consultaAtual.version,
+      });
+      await carregarDetalhe();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível atualizar o status.');
     } finally {
@@ -85,7 +112,9 @@ export default function DetalheConsulta() {
         medicoId: Number(dados.get('medicoId')),
         data: String(dados.get('data')),
         horario: String(dados.get('horario')),
+        version: consultaAtual.version,
       });
+      await carregarDetalhe();
       setEditando(false);
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Não foi possível editar a consulta.');
@@ -126,9 +155,16 @@ export default function DetalheConsulta() {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold text-slate-800">Consulta #{consultaAtual.id}</h1>
-          <p className="mt-1 text-slate-600">Detalhes, alteração e fluxo de status.</p>
+          <p className="mt-1 text-slate-600">
+            Projeção de leitura detalhada (Read Model) e comandos segregados de transição.
+          </p>
         </div>
-        <ConsultaStatusBadge status={consultaAtual.status} />
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-slate-100 px-2 py-1 text-xs font-mono text-slate-600">
+            v{consultaAtual.version}
+          </span>
+          <ConsultaStatusBadge status={consultaAtual.status} />
+        </div>
       </div>
 
       {erro && (
@@ -143,18 +179,21 @@ export default function DetalheConsulta() {
           <div>
             <dt className="text-sm font-medium text-slate-500">Paciente</dt>
             <dd className="mt-1 text-base font-semibold text-slate-900">
-              {paciente?.nome ?? `ID ${consultaAtual.pacienteId}`}
+              {consultaAtual.pacienteNome}
             </dd>
-            {paciente?.telefone && (
-              <dd className="text-xs text-slate-500">{paciente.telefone}</dd>
+            {consultaAtual.pacienteTelefone && (
+              <dd className="text-xs text-slate-500">{consultaAtual.pacienteTelefone}</dd>
             )}
           </div>
           <div>
             <dt className="text-sm font-medium text-slate-500">Médico</dt>
             <dd className="mt-1 text-base font-semibold text-slate-900">
-              {medico?.nome ?? `ID ${consultaAtual.medicoId}`}
+              {consultaAtual.medicoNome}
             </dd>
-            <dd className="text-xs text-slate-500">{medico?.especialidade ?? '—'}</dd>
+            <dd className="text-xs text-slate-500">
+              {consultaAtual.medicoEspecialidade}
+              {consultaAtual.medicoCrm ? ` · CRM ${consultaAtual.medicoCrm}` : ''}
+            </dd>
           </div>
           <div>
             <dt className="text-sm font-medium text-slate-500">Data e Horário</dt>
@@ -166,6 +205,27 @@ export default function DetalheConsulta() {
             <dt className="text-sm font-medium text-slate-500">Status Atual</dt>
             <dd className="mt-1 font-semibold text-slate-800">{consultaAtual.status}</dd>
           </div>
+          {consultaAtual.prontuario && (
+            <div className="sm:col-span-2 rounded-lg bg-emerald-50 p-3 border border-emerald-100">
+              <dt className="text-xs font-bold uppercase text-emerald-800">
+                Prontuário & Diagnóstico
+              </dt>
+              <dd className="mt-1 text-sm text-emerald-950">{consultaAtual.prontuario}</dd>
+              {consultaAtual.diagnostico && (
+                <dd className="mt-1 text-xs text-emerald-800">
+                  <strong>Diagnóstico:</strong> {consultaAtual.diagnostico}
+                </dd>
+              )}
+            </div>
+          )}
+          {consultaAtual.motivoCancelamento && (
+            <div className="sm:col-span-2 rounded-lg bg-rose-50 p-3 border border-rose-100">
+              <dt className="text-xs font-bold uppercase text-rose-800">
+                Motivo do Cancelamento
+              </dt>
+              <dd className="mt-1 text-sm text-rose-950">{consultaAtual.motivoCancelamento}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-sm font-medium text-slate-500">Criada em</dt>
             <dd className="mt-1 text-sm text-slate-700">
@@ -180,7 +240,7 @@ export default function DetalheConsulta() {
           </div>
         </dl>
 
-        {/* Botões de Ação do Fluxo e CRUD */}
+        {/* Botões de Ação do Fluxo (Commands) */}
         <div className="mt-8 flex flex-wrap items-center gap-3 border-t pt-5">
           {acao && (
             <button
@@ -201,7 +261,7 @@ export default function DetalheConsulta() {
                 onClick={() => setEditando(!editando)}
                 className="rounded-lg border border-teal-600 px-4 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
               >
-                {editando ? 'Fechar Edição' : 'Alterar Consulta'}
+                {editando ? 'Fechar Remarcação' : 'Remarcar Consulta'}
               </button>
               <button
                 type="button"
@@ -224,14 +284,14 @@ export default function DetalheConsulta() {
           </button>
         </div>
 
-        {/* Formulário de Alteração Inline */}
+        {/* Formulário de Remarcação Inline */}
         {editando && (
           <form
             onSubmit={submeterEdicao}
             className="mt-6 rounded-xl border border-teal-100 bg-teal-50/40 p-5 shadow-xs"
           >
             <h3 className="text-base font-bold text-slate-800 mb-4">
-              Formulário de Alteração de Consulta
+              Remarcar Consulta (RemarcarConsultaCommand)
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -298,10 +358,39 @@ export default function DetalheConsulta() {
                 disabled={salvando}
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
-                {salvando ? 'Salvando...' : 'Salvar Alterações'}
+                {salvando ? 'Salvando...' : 'Salvar Remarcação'}
               </button>
             </div>
           </form>
+        )}
+      </section>
+
+      {/* Histórico de Auditoria (Query GetHistoricoConsultaQuery) */}
+      <section className="mt-6 max-w-3xl rounded-xl bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-bold text-slate-800">Histórico de Auditoria</h2>
+        {historico.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">
+            Nenhuma transição registrada ainda para esta consulta.
+          </p>
+        ) : (
+          <ul className="mt-4 space-y-3">
+            {historico.map((item) => (
+              <li
+                key={item.id}
+                className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800">
+                    {item.estadoAnterior} → {item.novoEstado}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {new Date(item.timestamp).toLocaleString('pt-BR')} · Perfil: {item.autorRole}
+                  </span>
+                </div>
+                <p className="mt-1 text-slate-600">{item.justificativa}</p>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

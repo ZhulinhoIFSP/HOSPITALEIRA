@@ -110,7 +110,7 @@ export default function Dashboard() {
         })}
       </section>
 
-      {/* Próximas Consultas */}
+      {/* Próximas Consultas consumindo Read Model ConsultaSummaryDto */}
       <section className="mt-8 rounded-xl bg-white p-6 shadow-sm border border-slate-100">
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-bold text-slate-800">Próximas Consultas</h2>
@@ -123,32 +123,26 @@ export default function Dashboard() {
         </div>
 
         <div className="mt-4 space-y-3">
-          {ordenadas.slice(0, 5).map((consulta) => {
-            const pac = pacientes.find((p) => p.id === consulta.pacienteId);
-            const med = medicos.find((m) => m.id === consulta.medicoId);
-            return (
-              <Link
-                key={consulta.id}
-                href={`/consultas/${consulta.id}`}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3 hover:bg-slate-50 transition-colors"
-              >
-                <div>
-                  <strong className="text-slate-900">
-                    {pac?.nome ?? `Paciente #${consulta.pacienteId}`}
-                  </strong>
-                  <span className="ml-2 text-sm text-slate-500">
-                    com {med?.nome ?? `Médico #${consulta.medicoId}`} ({med?.especialidade})
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="font-medium text-slate-600">
-                    {consulta.data} · {consulta.horario}
-                  </span>
-                  <ConsultaStatusBadge status={consulta.status} />
-                </div>
-              </Link>
-            );
-          })}
+          {ordenadas.slice(0, 5).map((consulta) => (
+            <Link
+              key={consulta.id}
+              href={`/consultas/${consulta.id}`}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 p-3 hover:bg-slate-50 transition-colors"
+            >
+              <div>
+                <strong className="text-slate-900">{consulta.pacienteNome}</strong>
+                <span className="ml-2 text-sm text-slate-500">
+                  com {consulta.medicoNome} ({consulta.especialidade})
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-sm">
+                <span className="font-medium text-slate-600">
+                  {consulta.data} · {consulta.horario}
+                </span>
+                <ConsultaStatusBadge status={consulta.status} />
+              </div>
+            </Link>
+          ))}
           {!ordenadas.length && (
             <p className="py-6 text-center text-slate-500">Nenhuma consulta agendada.</p>
           )}
